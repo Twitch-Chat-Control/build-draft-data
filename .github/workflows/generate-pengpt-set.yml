@@ -1,0 +1,129 @@
+name: Generate PenGPT drawing set
+
+on:
+  schedule:
+    - cron: '0 7 * * *'
+      timezone: 'Asia/Yerevan'
+  workflow_dispatch:
+    inputs:
+      workers:
+        description: Number of PenGPT workers
+        type: choice
+        default: 'config'
+        options:
+          - 'config'
+          - '1'
+          - '2'
+          - '4'
+      publish:
+        description: Publish the full set to the default branch
+        type: boolean
+        default: false
+
+concurrency:
+  group: pengpt-set-${{ github.ref }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  generate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: write
+    env:
+      PUBLISH: ${{ github.event_name == 'schedule' || inputs.publish }}
+      DATASET_PATH: out/set500-ai/set500-ai-1.json
+      PENGPT_MODEL_RELEASE: models-2026-11-16
+      PENGPT_MODEL_SHA256: d678fc79c86344f17cfa1419e3ec76ee151dfd7f153026188ec445d101bfd288
+
+    steps:
+      - name: Check the deployment branch
+        if: ${{ env.PUBLISH == 'true' && github.ref != format('refs/heads/{0}', github.event.repository.default_branch) }}
+        run: |
+          echo '::error::Publishing requires running the workflow on the default branch.'
+          exit 1
+
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: ${{ env.PUBLISH == 'true' }}
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '26'
+          package-manager-cache: false
+
+      - name: Restore PenGPT weights
+        id: model-cache
+        uses: actions/cache/restore@v5
+        with:
+          path: ${{ runner.temp }}/pengpt/pengpt.npz
+          key: pengpt-${{ env.PENGPT_MODEL_RELEASE }}-${{ env.PENGPT_MODEL_SHA256 }}
+
+      - name: Download and verify PenGPT weights
+        run: |
+          model="$RUNNER_TEMP/pengpt/pengpt.npz"
+          if [[ -f "$model" ]]; then
+            echo 'Using cached PenGPT weights.'
+          else
+            mkdir -p "$(dirname "$model")"
+            curl --fail --show-error --silent --location --retry 3 \
+              --output "$model.part" \
+              "https://github.com/greydanus/pengpt/releases/download/$PENGPT_MODEL_RELEASE/pengpt.npz"
+            mv "$model.part" "$model"
+          fi
+          checksum=$(sha256sum "$model")
+          if [[ "${checksum%% *}" != "$PENGPT_MODEL_SHA256" ]]; then
+            echo '::error::PenGPT archive checksum does not match the pinned release.'
+            exit 1
+          fi
+          echo 'PenGPT archive checksum verified.'
+
+      - name: Cache verified PenGPT weights
+        if: ${{ steps.model-cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@v5
+        with:
+          path: ${{ runner.temp }}/pengpt/pengpt.npz
+          key: ${{ steps.model-cache.outputs.cache-primary-key }}
+
+      - name: Generate drawings
+        env:
+          PENGPT_WORKERS: ${{ inputs.workers || 'config' }}
+        run: |
+          args=(--model "$RUNNER_TEMP/pengpt/pengpt.npz")
+          if [[ "$PENGPT_WORKERS" != 'config' ]]; then
+            args+=(--workers "$PENGPT_WORKERS")
+          fi
+          if [[ "$PUBLISH" == 'true' ]]; then
+            args+=(--output "$DATASET_PATH")
+          else
+            args+=(--count 50 --output "$RUNNER_TEMP/set500-ai-preview.json")
+          fi
+          node scripts/pengpt/generate.mjs "${args[@]}"
+
+      - name: Upload preview JSON
+        if: ${{ env.PUBLISH != 'true' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: set500-ai-preview
+          path: ${{ runner.temp }}/set500-ai-preview.json
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Commit and publish the new set
+        if: ${{ env.PUBLISH == 'true' }}
+        run: |
+          git add -- "$DATASET_PATH"
+          if git diff --cached --quiet; then
+            echo 'Dataset is already up to date.'
+            exit 0
+          fi
+          git config --local user.name 'github-actions[bot]'
+          git config --local user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'Refresh PenGPT drawing set'
+          git fetch origin "$GITHUB_REF_NAME"
+          git rebase FETCH_HEAD
+          git push origin "HEAD:refs/heads/$GITHUB_REF_NAME"

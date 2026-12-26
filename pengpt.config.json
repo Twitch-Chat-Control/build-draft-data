@@ -1,0 +1,15 @@
+{
+  "drawingCount": 500,
+  "wordSource": "out/set500-extra",
+  "workers": 4,
+  "seed": null,
+  "source": "default",
+  "temperature": 0.6,
+  "guidance": 2,
+  "ink": null,
+  "strokes": [
+    { "target": 3, "weight": 20 },
+    { "target": 5, "weight": 80 }
+  ],
+  "simplifyTolerance": 1
+}
