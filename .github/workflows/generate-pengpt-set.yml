@@ -15,8 +15,16 @@ on:
           - '1'
           - '2'
           - '4'
+      drawings:
+        description: Number of drawings
+        type: choice
+        default: '50'
+        options:
+          - '50'
+          - '200'
+          - '500'
       publish:
-        description: Publish the full set to the default branch
+        description: Publish the generated set to the default branch
         type: boolean
         default: false
 
@@ -92,21 +100,25 @@ jobs:
       - name: Generate drawings
         env:
           PENGPT_WORKERS: ${{ inputs.workers || 'config' }}
+          PENGPT_DRAWINGS: ${{ inputs.drawings }}
         run: |
           args=(--model "$RUNNER_TEMP/pengpt/pengpt.npz")
+          if [[ "$GITHUB_EVENT_NAME" == 'workflow_dispatch' ]]; then
+            args+=(--count "$PENGPT_DRAWINGS")
+          fi
           if [[ "$PENGPT_WORKERS" != 'config' ]]; then
             args+=(--workers "$PENGPT_WORKERS")
           fi
           if [[ "$PUBLISH" == 'true' ]]; then
             args+=(--output "$DATASET_PATH")
           else
-            args+=(--count 50 --output "$RUNNER_TEMP/set500-ai-preview.json")
+            args+=(--output "$RUNNER_TEMP/set500-ai-preview.json")
           fi
           node scripts/pengpt/generate.mjs "${args[@]}"
 
       - name: Upload preview JSON
         if: ${{ env.PUBLISH != 'true' }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: set500-ai-preview
           path: ${{ runner.temp }}/set500-ai-preview.json

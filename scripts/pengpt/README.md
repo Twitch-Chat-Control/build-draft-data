@@ -2,7 +2,7 @@
 
 **Generate PenGPT drawing set** runs daily at 07:00 in `Asia/Yerevan`. It replaces `out/set500-ai/set500-ai-1.json` with one validated batch and commits it to the default branch. The workflow token needs permission to push to that branch.
 
-Use **Actions → Generate PenGPT drawing set → Run workflow** to choose a worker count. A manual run generates a 50-drawing preview by default and uploads its JSON as an artifact. Enable **Publish the full set to the default branch** to publish the configured number of drawings instead.
+Use **Actions → Generate PenGPT drawing set → Run workflow** to choose a worker count and generate 50, 200, or 500 drawings. The default is 50. Enable **Publish the generated set to the default branch** to commit the selected number of drawings. With publishing disabled, the workflow uploads the selected number as a JSON artifact.
 
 ## Configuration
 
@@ -10,7 +10,7 @@ Edit [`pengpt.config.json`](../../pengpt.config.json) at the repository root.
 
 | Field | Meaning |
 |---|---|
-| `drawingCount` | Number of drawings to publish, 500 by default. |
+| `drawingCount` | Number of drawings for scheduled runs and the local generator, 500 by default. |
 | `wordSource` | Repository-relative directory of JSON batches, or a JSON file containing an array of words or records with a `word` field. The default pool comes from `out/set500-extra`. The generator takes one copy of each word before choosing repeats, then shuffles all entries. |
 | `workers` | Number of simultaneous Node.js workers, from 1 to 4. |
 | `seed` | `null` for a fresh random seed each run, or an unsigned 32-bit integer to reproduce the selection and drawings with the same model and settings. The seed used is printed in the log. |
