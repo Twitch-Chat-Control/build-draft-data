@@ -6,25 +6,16 @@ on:
       timezone: 'Asia/Yerevan'
   workflow_dispatch:
     inputs:
-      workers:
-        description: Number of PenGPT workers
-        type: choice
-        default: 'config'
-        options:
-          - 'config'
-          - '1'
-          - '2'
-          - '4'
       drawings:
         description: Number of drawings
         type: choice
-        default: '50'
+        default: '500'
         options:
           - '50'
           - '200'
           - '500'
       publish:
-        description: Publish the generated set to the default branch
+        description: Replace out/set500-ai/set500-ai-1.json on the default branch with the selected number of drawings
         type: boolean
         default: false
 
@@ -98,16 +89,13 @@ jobs:
           key: ${{ steps.model-cache.outputs.cache-primary-key }}
 
       - name: Generate drawings
+        id: generate-drawings
         env:
-          PENGPT_WORKERS: ${{ inputs.workers || 'config' }}
           PENGPT_DRAWINGS: ${{ inputs.drawings }}
         run: |
           args=(--model "$RUNNER_TEMP/pengpt/pengpt.npz")
           if [[ "$GITHUB_EVENT_NAME" == 'workflow_dispatch' ]]; then
             args+=(--count "$PENGPT_DRAWINGS")
-          fi
-          if [[ "$PENGPT_WORKERS" != 'config' ]]; then
-            args+=(--workers "$PENGPT_WORKERS")
           fi
           if [[ "$PUBLISH" == 'true' ]]; then
             args+=(--output "$DATASET_PATH")
@@ -117,6 +105,7 @@ jobs:
           node scripts/pengpt/generate.mjs "${args[@]}"
 
       - name: Upload preview JSON
+        id: preview
         if: ${{ env.PUBLISH != 'true' }}
         uses: actions/upload-artifact@v7
         with:
@@ -126,16 +115,53 @@ jobs:
           retention-days: 7
 
       - name: Commit and publish the new set
+        id: publish
         if: ${{ env.PUBLISH == 'true' }}
         run: |
           git add -- "$DATASET_PATH"
           if git diff --cached --quiet; then
             echo 'Dataset is already up to date.'
-            exit 0
+          else
+            git config --local user.name 'github-actions[bot]'
+            git config --local user.email '41898282+github-actions[bot]@users.noreply.github.com'
+            git commit -m 'Refresh PenGPT drawing set'
+            git fetch origin "$GITHUB_REF_NAME"
+            git rebase FETCH_HEAD
+            git push origin "HEAD:refs/heads/$GITHUB_REF_NAME"
           fi
-          git config --local user.name 'github-actions[bot]'
-          git config --local user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git commit -m 'Refresh PenGPT drawing set'
-          git fetch origin "$GITHUB_REF_NAME"
-          git rebase FETCH_HEAD
-          git push origin "HEAD:refs/heads/$GITHUB_REF_NAME"
+          printf 'commit=%s\n' "$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Write run summary
+        if: ${{ !cancelled() }}
+        env:
+          GENERATION_OUTCOME: ${{ steps.generate-drawings.outcome }}
+          DRAWING_COUNT: ${{ steps.generate-drawings.outputs.drawing_count }}
+          GENERATION_TIME: ${{ steps.generate-drawings.outputs.generation_time }}
+          TARGET_COUNT: ${{ steps.generate-drawings.outputs.target_count }}
+          MATCHED_TARGETS: ${{ steps.generate-drawings.outputs.matched_targets }}
+          ARTIFACT_URL: ${{ steps.preview.outputs.artifact-url }}
+          PUBLISHED_COMMIT: ${{ steps.publish.outputs.commit }}
+        run: |
+          {
+            printf '## PenGPT drawing set\n\n'
+            if [[ "$GENERATION_OUTCOME" == 'success' ]]; then
+              printf '| Metric | Value |\n| --- | --- |\n'
+              printf '| Drawings generated | %s |\n' "$DRAWING_COUNT"
+              printf '| Generation time | %s |\n' "$GENERATION_TIME"
+              if [[ "$TARGET_COUNT" == '0' ]]; then
+                printf '| Stroke targets matched | Automatic stroke count |\n'
+              else
+                printf '| Stroke targets matched | %s / %s |\n' "$MATCHED_TARGETS" "$TARGET_COUNT"
+              fi
+              if [[ -n "$PUBLISHED_COMMIT" ]]; then
+                printf '| Result | [Published JSON](%s/%s/blob/%s/%s) |\n' \
+                  "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$PUBLISHED_COMMIT" "$DATASET_PATH"
+              elif [[ -n "$ARTIFACT_URL" ]]; then
+                printf '| Result | [Download JSON artifact](%s) |\n' "$ARTIFACT_URL"
+              else
+                printf '| Result | Delivery failed. See the job log. |\n'
+              fi
+            else
+              printf 'See the job log for details about the failed run.\n'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"

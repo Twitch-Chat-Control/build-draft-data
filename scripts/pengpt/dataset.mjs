@@ -12,7 +12,6 @@ function checkNumber(name, value, minimum, maximum, whole = false) {
 
 export function validateConfig(config) {
   checkNumber('drawingCount', config.drawingCount, 1, Number.MAX_SAFE_INTEGER, true)
-  checkNumber('workers', config.workers, 1, 4, true)
   checkNumber('temperature', config.temperature, 0, 1)
   checkNumber('guidance', config.guidance, 1, 4)
   checkNumber('simplifyTolerance', config.simplifyTolerance, 0, COORDINATE_MAX)

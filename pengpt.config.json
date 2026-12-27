@@ -1,7 +1,6 @@
 {
   "drawingCount": 500,
   "wordSource": "out/set500-extra",
-  "workers": 4,
   "seed": null,
   "source": "default",
   "temperature": 0.6,
